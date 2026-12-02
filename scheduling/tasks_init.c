@@ -6,7 +6,7 @@
  *
  *  Task          Frekans   Period    Offset    Calistigi tick'ler
  *  ------------  --------  --------  --------  -----------------------------
- *  IRQ (special) 10 kHz        1U        -     her tick
+ *  IRQ (special) 10 kHz        1U        -     her tick (her 100 us)
  *  DDV            2 kHz        5U        1U    1, 6, 11, 16 ...
  *  RAM            1 kHz       10U        2U    2, 12, 22 ...
  *  CAN            1 kHz       10U        3U    3, 13, 23 ...
@@ -61,11 +61,4 @@ void tasks_init(void)
         /* Init hatasi: parametre / tekrar eklenmis task / slot cakismasi */
         for (;;) { }
     }
-}
-
-/* 10 kHz timer kesmesi */
-void tim_10khz_irq_handler(void)
-{
-    /* timer flag'ini temizle (MCU'ya ozel) */
-    sch_tick();
 }

@@ -1,19 +1,24 @@
 #include "scheduler.h"
 #include "tasks.h"
+#include "rti.h"
 #include <stdbool.h>
 
 typedef struct
 {
     sch_task_id_t id;
-    uint32_t      period;   /* tick (1U = 100 us)          */
-    uint32_t      offset;   /* tick (1U = 100 us)          */
-    uint32_t      counter;  /* bir sonraki calismaya kalan */
+    uint16_t      period;   /* tick (1U = 100 us), 10000'i tam boler */
+    uint16_t      offset;   /* tick (1U = 100 us), < period          */
 } sch_task_t;
 
 static bool             s_special_set;
 static sch_special_id_t s_special_id;
 static sch_task_t       s_tasks[SCH_TASK_COUNT];
 static uint32_t         s_task_count;
+
+static uint32_t s_last_rti;       /* son islenen tick'in RTI zamani      */
+static uint16_t s_tick;           /* 0 .. SCH_HYPERPERIOD-1 (1 s'de doner) */
+static uint32_t s_overrun_count;
+static uint32_t s_resync_count;
 
 static uint32_t gcd(uint32_t a, uint32_t b)
 {
@@ -41,7 +46,7 @@ static bool is_task_added(sch_task_id_t id)
 
 /*
  * (P1,O1) ve (P2,O2) task'lari, O1 = O2 (mod gcd(P1,P2)) ise
- * hiperperiyot icinde en az bir kez ayni tick'te calisir.
+ * 1 s icinde en az bir kez ayni tick'te calisir.
  */
 static bool is_slot_busy(uint32_t period, uint32_t offset)
 {
@@ -49,7 +54,7 @@ static bool is_slot_busy(uint32_t period, uint32_t offset)
     for (i = 0U; i < s_task_count; i++)
     {
         uint32_t g = gcd(period, s_tasks[i].period);
-        if ((offset % g) == (s_tasks[i].offset % g))
+        if ((offset % g) == ((uint32_t)s_tasks[i].offset % g))
         {
             return true;
         }
@@ -89,15 +94,18 @@ static void run_task(sch_task_id_t id)
 void sch_init(void)
 {
     uint32_t i;
-    s_special_set = false;
-    s_special_id  = SCH_SPECIAL_IRQ_10KHZ;
-    s_task_count  = 0U;
+    s_special_set   = false;
+    s_special_id    = SCH_SPECIAL_IRQ_10KHZ;
+    s_task_count    = 0U;
+    s_last_rti      = 0U;
+    s_tick          = 0U;
+    s_overrun_count = 0U;
+    s_resync_count  = 0U;
     for (i = 0U; i < (uint32_t)SCH_TASK_COUNT; i++)
     {
-        s_tasks[i].id      = SCH_TASK_COUNT;
-        s_tasks[i].period  = 0U;
-        s_tasks[i].offset  = 0U;
-        s_tasks[i].counter = 0U;
+        s_tasks[i].id     = SCH_TASK_COUNT;
+        s_tasks[i].period = 0U;
+        s_tasks[i].offset = 0U;
     }
 }
 
@@ -120,7 +128,9 @@ sch_status_t sch_add_task(sch_task_id_t id, uint32_t period, uint32_t offset)
 {
     sch_task_t *t;
 
-    if ((id >= SCH_TASK_COUNT) || (period == 0U) || (offset >= period))
+    if ((id >= SCH_TASK_COUNT) || (period == 0U) ||
+        (period > SCH_HYPERPERIOD) || ((SCH_HYPERPERIOD % period) != 0U) ||
+        (offset >= period))
     {
         return SCH_ERR_PARAM;
     }
@@ -133,47 +143,84 @@ sch_status_t sch_add_task(sch_task_id_t id, uint32_t period, uint32_t offset)
         return SCH_ERR_SLOT_BUSY;
     }
 
-    t          = &s_tasks[s_task_count];
-    t->id      = id;
-    t->period  = period;
-    t->offset  = offset;
-    t->counter = offset;   /* ilk calisma: tick = offset */
+    t         = &s_tasks[s_task_count];
+    t->id     = id;
+    t->period = (uint16_t)period;
+    t->offset = (uint16_t)offset;
     s_task_count++;
 
     return SCH_OK;
 }
 
-void sch_tick(void)
+void sch_start(void)
 {
-    uint32_t      i;
-    bool          has_due = false;
-    sch_task_id_t due_id  = SCH_TASK_COUNT;
+    s_tick     = 0U;
+    s_last_rti = rti_get_counter();
+}
 
-    /* 1) Special (current) task: her 100 us, her zaman ilk */
+void sch_run(void)
+{
+    uint32_t elapsed;
+    uint32_t i;
+
+    /* Isaretsiz fark: RTI 32 bit tasmasinda da dogru */
+    elapsed = rti_get_counter() - s_last_rti;
+    if (elapsed < SCH_RTI_PER_TICK)
+    {
+        return;                         /* 100 us dolmadi */
+    }
+
+    if (elapsed >= (SCH_MAX_LAG_TICKS * SCH_RTI_PER_TICK))
+    {
+        /* Asiri gecikme (debugger vb.): biriken tick'leri atla */
+        s_last_rti += elapsed - (elapsed % SCH_RTI_PER_TICK);
+        s_resync_count++;
+    }
+    else
+    {
+        if (elapsed >= (2U * SCH_RTI_PER_TICK))
+        {
+            s_overrun_count++;          /* gec kaldik, sonraki turlarda yetisir */
+        }
+        s_last_rti += SCH_RTI_PER_TICK; /* kaymasiz: faz korunur */
+    }
+
+    /* 1) Special (current) task: her tick */
     if (s_special_set)
     {
         run_special_task(s_special_id);
     }
 
-    /* 2) Sayaclari ilerlet; slot cakismasi init'te engellendigi icin
-     *    bu tick'te en fazla bir task due olur. */
+    /* 2) Bu tick'in normal task'i: (tick % period) == offset.
+     *    Cakisma init'te engellendigi icin en fazla bir tane. */
     for (i = 0U; i < s_task_count; i++)
     {
-        if (s_tasks[i].counter == 0U)
+        if ((s_tick % s_tasks[i].period) == s_tasks[i].offset)
         {
-            has_due            = true;
-            due_id             = s_tasks[i].id;
-            s_tasks[i].counter = s_tasks[i].period - 1U;
-        }
-        else
-        {
-            s_tasks[i].counter--;
+            run_task(s_tasks[i].id);
+            break;
         }
     }
 
-    /* 3) Bu slot'un normal task'i */
-    if (has_due)
+    /* 3) Tick sayaci: 0..9999, saniyede bir basa sarar */
+    s_tick++;
+    if (s_tick >= SCH_HYPERPERIOD)
     {
-        run_task(due_id);
+        s_tick = 0U;
     }
+}
+
+uint16_t sch_get_tick(void)
+{
+    return s_tick;
+}
+
+uint32_t sch_get_overrun_count(void)
+{
+    return s_overrun_count;
+}
+
+uint32_t sch_get_resync_count(void)
+{
+    return s_resync_count;
 }
