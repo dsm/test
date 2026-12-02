@@ -24,6 +24,7 @@ COL = {
     "100": "#ee7fac",
     "1Hz": "#008a17",
     "tx": "#6a4ce2",
+    "sync": "#ec4647",
 }
 TEXT = "#191919"
 TEXT2 = "#666666"
@@ -43,9 +44,10 @@ TASKS = [
     ("BIT4 100 Hz", "100", 100, 64),
     ("BIT5 100 Hz", "100", 100, 84),
     ("LOG 1 Hz", "1Hz", 10000, 5),
+    ("TSYNC 1 kHz", "sync", 10, 8),
 ]
 
-SHORT = {"2k": "DDV", "1kA": "RAM", "1kB": "CAN", "1Hz": "LOG", "tx": "CAN TX"}
+SHORT = {"2k": "DDV", "1kA": "RAM", "1kB": "CAN", "1Hz": "LOG", "tx": "CAN TX", "sync": "TSYNC"}
 
 
 def slots_of(period, offset, n_slots):
@@ -101,7 +103,7 @@ def main():
     # ---------- Panel 1: ilk 1 ms (slot içi detay) ----------
     ax1 = fig.add_subplot(gs[0])
     tasks1 = [t for t in TASKS if t[3] < 10]
-    for k in (0, 7, 8, 9):  # yalnızca 10 kHz'in çalıştığı slot'lar
+    for k in (0, 7, 9):  # yalnızca 10 kHz'in çalıştığı slot'lar
         ax1.axvspan(k * SLOT_US + C_ISR_US, (k + 1) * SLOT_US,
                     color=IDLE, lw=0, zorder=0)
     gantt(ax1, tasks1, 10,
@@ -112,9 +114,10 @@ def main():
     for k in range(10):
         ax1.text(k * SLOT_US + SLOT_US / 2, len(tasks1) - 0.05, f"slot {k}",
                  ha="center", va="bottom", fontsize=9, color=TEXT2)
-    for k in (0, 7, 8, 9):
-        ax1.text(k * SLOT_US + 60, -0.55, "boş", ha="center", va="center",
-                 fontsize=8, color=TEXT2, style="italic")
+    for k in (0, 7, 9):
+        ax1.text(k * SLOT_US + 60, -0.55, "boş kalmalı" if k == 7 else "boş",
+                 ha="center", va="center", fontsize=8, color=TEXT2,
+                 style="italic")
     ax1.set_xticks(range(0, 1001, 100))
     ax1.set_xlabel("zaman (µs)", color=TEXT2)
 
@@ -149,7 +152,7 @@ def main():
                     label = "LOG*"
                 ax3.add_patch(Rectangle((s + 0.04, y + 0.06), 0.92, 0.88,
                                         color=COL[key], lw=0))
-                ink = "#ffffff" if key in ("tx", "1Hz") else TEXT
+                ink = "#ffffff" if key in ("tx", "1Hz", "sync") else TEXT
                 ax3.text(s + 0.5, y + 0.5, label, ha="center", va="center",
                          fontsize=11, color=ink, fontweight="bold")
             else:
@@ -175,7 +178,7 @@ def main():
     ax3.tick_params(length=0, labelsize=9, colors=TEXT2)
     ax3.text(0, -0.45,
              "Mavi şerit = her slot'un başındaki 10 kHz IRQ.   "
-             "·  = yalnızca 10 kHz çalışır (boş/yedek).   "
+             "·  = yalnızca 10 kHz çalışır (boş/yedek; slot 7 TSYNC için boş kalmalı).   "
              "* LOG yalnızca saniyenin ilk 10 ms çerçevesinde (t = 0.5 ms); "
              "diğer 99 çerçevede o hücre boştur.",
              fontsize=9, color=TEXT2, va="top")
@@ -185,10 +188,11 @@ def main():
         ("IRQ 10 kHz", "10k"), ("DDV 2 kHz", "2k"), ("RAM 1 kHz", "1kA"),
         ("CAN 1 kHz", "1kB"), ("CAN TX 100 Hz", "tx"),
         ("BIT1..5 100 Hz", "100"), ("LOG 1 Hz", "1Hz"),
+        ("TSYNC 1 kHz", "sync"),
     ]
     handles = [Rectangle((0, 0), 1, 1, color=COL[k]) for _, k in legend_items]
     fig.legend(handles, [n for n, _ in legend_items], loc="upper center",
-               ncol=7, frameon=False, fontsize=11, bbox_to_anchor=(0.5, 0.985),
+               ncol=8, frameon=False, fontsize=11, bbox_to_anchor=(0.5, 0.985),
                handlelength=1.2, labelcolor=TEXT)
     fig.suptitle("10 kHz tabanlı statik task zamanlaması (slot = 100 µs, "
                  "hiperperiyot = 1 s)", fontsize=16, color=TEXT,

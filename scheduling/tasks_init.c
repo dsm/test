@@ -1,5 +1,6 @@
 #include "scheduler.h"
 #include "tasks.h"
+#include "tsync.h"
 
 /*
  * Zamanlama tablosu (1U = 100 us)
@@ -17,12 +18,14 @@
  *  BIT4         100 Hz      100U       64U    6.4 ms, 16.4 ms ...
  *  BIT5         100 Hz      100U       84U    8.4 ms, 18.4 ms ...
  *  LOG            1 Hz    10000U        5U    0.5 ms, 1000.5 ms ...
+ *  TSYNC          1 kHz       10U        8U    8, 18, 28 ...  (zaman senkronu)
  *
  *  CAN TX, CAN 1 kHz'ten hemen sonraki slot'ta (tek ms'lerin slot 4'u)
  *  calisir; BIT task'lari cift ms'lerin slot 4'unde. Boylece her ms'de
  *  en fazla bir 100 Hz task'i olur.
  *
- *  Her ms'deki bos slot'lar: 0, 7, 8, 9 (yedek)
+ *  Her ms'deki bos slot'lar: 0, 9 (yedek)
+ *  Slot 7 BOS KALMALI: slot 8'in CCDL paketi tam sinirda gitsin (tsync olcumu).
  */
 
 static uint32_t s_init_error_count;
@@ -35,11 +38,12 @@ static void init_check(sch_status_t status)
     }
 }
 
-void tasks_init(void)
+void tasks_init(uint8_t node_id)
 {
     s_init_error_count = 0U;
 
     sch_init();
+    tsync_init(node_id);   /* RTI capture kurulumu: sch_start'tan once */
 
     /* Current task: 10 kHz IRQ, her 100 us */
     init_check(sch_add_special_task(SCH_SPECIAL_IRQ_10KHZ));
@@ -55,6 +59,7 @@ void tasks_init(void)
     init_check(sch_add_task(SCH_TASK_BIT_100HZ_4,    100U,    64U));  /* 100 Hz */
     init_check(sch_add_task(SCH_TASK_BIT_100HZ_5,    100U,    84U));  /* 100 Hz */
     init_check(sch_add_task(SCH_TASK_LOG_1HZ,      10000U,     5U));  /* 1 Hz   */
+    init_check(sch_add_task(SCH_TASK_TSYNC_1KHZ,      10U,     8U));  /* 1 kHz  */
 
     if (s_init_error_count != 0U)
     {

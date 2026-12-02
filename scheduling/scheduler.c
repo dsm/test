@@ -1,6 +1,7 @@
 #include "scheduler.h"
 #include "tasks.h"
 #include "rti.h"
+#include "tsync.h"
 #include <stdbool.h>
 
 typedef struct
@@ -86,6 +87,7 @@ static void run_task(sch_task_id_t id)
         case SCH_TASK_BIT_100HZ_4:  bit_100hz_task_4();  break;
         case SCH_TASK_BIT_100HZ_5:  bit_100hz_task_5();  break;
         case SCH_TASK_LOG_1HZ:      log_1hz_task();      break;
+        case SCH_TASK_TSYNC_1KHZ:   tsync_task();        break;
         case SCH_TASK_COUNT:
         default:                                         break;
     }
@@ -160,15 +162,19 @@ void sch_start(void)
 
 void sch_run(void)
 {
+    int32_t  diff;
     uint32_t elapsed;
     uint32_t i;
 
-    /* Isaretsiz fark: RTI 32 bit tasmasinda da dogru */
-    elapsed = rti_get_counter() - s_last_rti;
-    if (elapsed < SCH_RTI_PER_TICK)
+    /* Fark isaretli yorumlanir: RTI 32 bit tasmasinda dogru, ve faz
+     * duzeltmesi (sch_adjust_phase / sch_jump) siniri ileri attiginda
+     * olusan NEGATIF fark "cok gec kaldik" sanilmaz. */
+    diff = (int32_t)(rti_get_counter() - s_last_rti);
+    if (diff < (int32_t)SCH_RTI_PER_TICK)
     {
-        return;                         /* 100 us dolmadi */
+        return;                         /* 100 us dolmadi (veya sinir ileride) */
     }
+    elapsed = (uint32_t)diff;
 
     if (elapsed >= (SCH_MAX_LAG_TICKS * SCH_RTI_PER_TICK))
     {
@@ -208,6 +214,43 @@ void sch_run(void)
     {
         s_tick = 0U;
     }
+}
+
+uint32_t sch_get_tick_start_rti(void)
+{
+    return s_last_rti;
+}
+
+/*
+ * Bir sonraki tick sinirini delta_us kadar kaydirir (+: gecikir, -: erken).
+ * Cagiran sinirlar (tsync: +-2 us/ms). Task icinden cagrilir.
+ */
+void sch_adjust_phase(int32_t delta_us)
+{
+    s_last_rti += (uint32_t)delta_us;   /* isaretsiz tasma ile -delta de dogru */
+}
+
+/*
+ * Sanal zamani delta_us kadar geri alir (sinirlar delta_us kadar gecikir):
+ *   delta = q*100 + r  (1 s'ye gore normalize)  ->  tick -= q, sinir += r
+ * Yalnizca STARTUP'ta kullanilir; o ms'de task atlanabilir/tekrarlanabilir.
+ */
+void sch_jump(int32_t delta_us)
+{
+    const int32_t frame = (int32_t)(SCH_HYPERPERIOD * SCH_TICK_US);
+    int32_t  d = delta_us % frame;
+    uint32_t q;
+    uint32_t r;
+
+    if (d < 0)
+    {
+        d += frame;
+    }
+    q = (uint32_t)d / SCH_TICK_US;        /* 0..9999 */
+    r = (uint32_t)d % SCH_TICK_US;        /* 0..99   */
+
+    s_tick = (uint16_t)(((uint32_t)s_tick + SCH_HYPERPERIOD - q) % SCH_HYPERPERIOD);
+    s_last_rti += r;
 }
 
 uint16_t sch_get_tick(void)

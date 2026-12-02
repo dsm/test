@@ -44,6 +44,7 @@ typedef enum
     SCH_TASK_BIT_100HZ_4,
     SCH_TASK_BIT_100HZ_5,
     SCH_TASK_LOG_1HZ,
+    SCH_TASK_TSYNC_1KHZ,
     SCH_TASK_COUNT
 } sch_task_id_t;
 
@@ -76,6 +77,11 @@ void sch_start(void);
 
 /* while(1) icinde surekli cagrilir. */
 void sch_run(void);
+
+/* Zaman senkronizasyonu (tsync) icin */
+uint32_t sch_get_tick_start_rti(void);  /* calisan tick'in RTI sinir zamani     */
+void     sch_adjust_phase(int32_t delta_us);  /* sonraki sinirlari kaydirir (+: gecikir) */
+void     sch_jump(int32_t delta_us);    /* tick + faz birlikte kaydirilir (STARTUP) */
 
 /* Teshis */
 uint16_t sch_get_tick(void);            /* 0..9999                          */
