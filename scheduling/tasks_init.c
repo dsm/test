@@ -1,16 +1,5 @@
 #include "scheduler.h"
-
-/* Task fonksiyonlari (uygulama tarafinda tanimli) */
-extern void Irq10kHz_Task(void);
-extern void Ddv2kHz_Task(void);
-extern void Ram1kHz_Task(void);
-extern void Can1kHz_Task(void);
-extern void Bit100Hz_Task1(void);
-extern void Bit100Hz_Task2(void);
-extern void Bit100Hz_Task3(void);
-extern void Bit100Hz_Task4(void);
-extern void Bit100Hz_Task5(void);
-extern void Log1Hz_Task(void);
+#include "tasks.h"
 
 /*
  * Zamanlama tablosu (1U = 100 us)
@@ -30,36 +19,47 @@ extern void Log1Hz_Task(void);
  *
  *  Her ms'deki bos slot'lar: 0, 7, 8, 9 (yedek)
  */
-void Tasks_Init(void)
-{
-    SchStatus_t st = SCH_OK;
 
-    Sch_Init();
+static uint32_t s_init_error_count;
+
+static void init_check(sch_status_t status)
+{
+    if (status != SCH_OK)
+    {
+        s_init_error_count++;
+    }
+}
+
+void tasks_init(void)
+{
+    s_init_error_count = 0U;
+
+    sch_init();
 
     /* Current task: 10 kHz IRQ, her 100 us */
-    st |= Sch_AddSpecialTask(Irq10kHz_Task);
+    init_check(sch_add_special_task(SCH_SPECIAL_IRQ_10KHZ));
 
-    /*                  fonksiyon        period   offset            */
-    st |= Sch_AddTask(Ddv2kHz_Task,       5U,     1U);   /* 2 kHz  */
-    st |= Sch_AddTask(Ram1kHz_Task,      10U,     2U);   /* 1 kHz  */
-    st |= Sch_AddTask(Can1kHz_Task,      10U,     3U);   /* 1 kHz  */
-    st |= Sch_AddTask(Bit100Hz_Task1,   100U,     4U);   /* 100 Hz */
-    st |= Sch_AddTask(Bit100Hz_Task2,   100U,    24U);   /* 100 Hz */
-    st |= Sch_AddTask(Bit100Hz_Task3,   100U,    44U);   /* 100 Hz */
-    st |= Sch_AddTask(Bit100Hz_Task4,   100U,    64U);   /* 100 Hz */
-    st |= Sch_AddTask(Bit100Hz_Task5,   100U,    84U);   /* 100 Hz */
-    st |= Sch_AddTask(Log1Hz_Task,    10000U,     5U);   /* 1 Hz   */
+    /*                      task ID                 period   offset           */
+    init_check(sch_add_task(SCH_TASK_DDV_2KHZ,         5U,     1U));  /* 2 kHz  */
+    init_check(sch_add_task(SCH_TASK_RAM_1KHZ,        10U,     2U));  /* 1 kHz  */
+    init_check(sch_add_task(SCH_TASK_CAN_1KHZ,        10U,     3U));  /* 1 kHz  */
+    init_check(sch_add_task(SCH_TASK_BIT_100HZ_1,    100U,     4U));  /* 100 Hz */
+    init_check(sch_add_task(SCH_TASK_BIT_100HZ_2,    100U,    24U));  /* 100 Hz */
+    init_check(sch_add_task(SCH_TASK_BIT_100HZ_3,    100U,    44U));  /* 100 Hz */
+    init_check(sch_add_task(SCH_TASK_BIT_100HZ_4,    100U,    64U));  /* 100 Hz */
+    init_check(sch_add_task(SCH_TASK_BIT_100HZ_5,    100U,    84U));  /* 100 Hz */
+    init_check(sch_add_task(SCH_TASK_LOG_1HZ,      10000U,     5U));  /* 1 Hz   */
 
-    if (st != SCH_OK)
+    if (s_init_error_count != 0U)
     {
-        /* Init hatasi: parametre / slot cakismasi / tablo dolu */
+        /* Init hatasi: parametre / tekrar eklenmis task / slot cakismasi */
         for (;;) { }
     }
 }
 
 /* 10 kHz timer kesmesi */
-void TIM_10kHz_IRQHandler(void)
+void tim_10khz_irq_handler(void)
 {
     /* timer flag'ini temizle (MCU'ya ozel) */
-    Sch_Tick();
+    sch_tick();
 }
