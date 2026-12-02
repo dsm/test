@@ -10,6 +10,7 @@ void irq_10khz_task(void);
 void ddv_2khz_task(void);
 void ram_1khz_task(void);
 void can_1khz_task(void);
+void can_tx_100hz_task(void);
 void bit_100hz_task_1(void);
 void bit_100hz_task_2(void);
 void bit_100hz_task_3(void);

@@ -23,6 +23,7 @@ COL = {
     "1kB": "#f2a600",
     "100": "#ee7fac",
     "1Hz": "#008a17",
+    "tx": "#6a4ce2",
 }
 TEXT = "#191919"
 TEXT2 = "#666666"
@@ -31,19 +32,20 @@ IDLE = "#f3f3f3"
 
 # Task tanımları: (ad, renk anahtarı, periyot [slot], offset [slot])
 TASKS = [
-    ("10 kHz IRQ", "10k", 1, 0),
-    ("2 kHz", "2k", 5, 1),
-    ("1 kHz-A", "1kA", 10, 2),
-    ("1 kHz-B", "1kB", 10, 3),
-    ("100 Hz P1", "100", 100, 4),
-    ("100 Hz P2", "100", 100, 24),
-    ("100 Hz P3", "100", 100, 44),
-    ("100 Hz P4", "100", 100, 64),
-    ("100 Hz P5", "100", 100, 84),
-    ("1 Hz", "1Hz", 10000, 5),
+    ("IRQ 10 kHz", "10k", 1, 0),
+    ("DDV 2 kHz", "2k", 5, 1),
+    ("RAM 1 kHz", "1kA", 10, 2),
+    ("CAN 1 kHz", "1kB", 10, 3),
+    ("CAN TX 100 Hz", "tx", 100, 14),
+    ("BIT1 100 Hz", "100", 100, 4),
+    ("BIT2 100 Hz", "100", 100, 24),
+    ("BIT3 100 Hz", "100", 100, 44),
+    ("BIT4 100 Hz", "100", 100, 64),
+    ("BIT5 100 Hz", "100", 100, 84),
+    ("LOG 1 Hz", "1Hz", 10000, 5),
 ]
 
-SHORT = {"2k": "2k", "1kA": "1kA", "1kB": "1kB", "1Hz": "1Hz"}
+SHORT = {"2k": "DDV", "1kA": "RAM", "1kB": "CAN", "1Hz": "LOG", "tx": "CAN TX"}
 
 
 def slots_of(period, offset, n_slots):
@@ -98,7 +100,7 @@ def main():
 
     # ---------- Panel 1: ilk 1 ms (slot içi detay) ----------
     ax1 = fig.add_subplot(gs[0])
-    tasks1 = [t for t in TASKS if t[1] != "100" or t[0].endswith("P1")]
+    tasks1 = [t for t in TASKS if t[3] < 10]
     for k in (0, 7, 8, 9):  # yalnızca 10 kHz'in çalıştığı slot'lar
         ax1.axvspan(k * SLOT_US + C_ISR_US, (k + 1) * SLOT_US,
                     color=IDLE, lw=0, zorder=0)
@@ -119,13 +121,13 @@ def main():
     # ---------- Panel 2: 10 ms çerçeve ----------
     ax2 = fig.add_subplot(gs[1])
     gantt(ax2, TASKS, 100,
-          "2) 10 ms çerçeve: 100 Hz task'ları 2 ms arayla yayılmış "
-          "(1 Hz yalnızca saniyenin ilk çerçevesinde)")
+          "2) 10 ms çerçeve: BIT'ler çift ms'lerde, CAN TX 1.4 ms'de "
+          "(LOG yalnızca saniyenin ilk çerçevesinde)")
     for ms in range(11):
         ax2.axvline(ms * 1000, color=GRID, lw=1, zorder=0)
     rows = list(reversed(TASKS))
     for i, (name, key, period, offset) in enumerate(rows):
-        if key in ("100", "1Hz"):
+        if key in ("100", "1Hz", "tx"):
             t = offset * SLOT_US / 1000
             ax2.text(offset * SLOT_US + C_ISR_US + C_TASK_US + 80, i,
                      f"t = {t:g} ms", va="center", fontsize=9, color=TEXT2)
@@ -142,13 +144,14 @@ def main():
             y = 9 - ms
             if owner:
                 name, key = owner
-                label = name.split()[-1] if key == "100" else SHORT[key]
+                label = name.split()[0] if key == "100" else SHORT[key]
                 if key == "1Hz":
-                    label = "1Hz*"
+                    label = "LOG*"
                 ax3.add_patch(Rectangle((s + 0.04, y + 0.06), 0.92, 0.88,
                                         color=COL[key], lw=0))
+                ink = "#ffffff" if key in ("tx", "1Hz") else TEXT
                 ax3.text(s + 0.5, y + 0.5, label, ha="center", va="center",
-                         fontsize=11, color=TEXT, fontweight="bold")
+                         fontsize=11, color=ink, fontweight="bold")
             else:
                 ax3.add_patch(Rectangle((s + 0.04, y + 0.06), 0.92, 0.88,
                                         color=IDLE, lw=0))
@@ -173,18 +176,19 @@ def main():
     ax3.text(0, -0.45,
              "Mavi şerit = her slot'un başındaki 10 kHz IRQ.   "
              "·  = yalnızca 10 kHz çalışır (boş/yedek).   "
-             "* 1Hz yalnızca saniyenin ilk 10 ms çerçevesinde (t = 0.5 ms); "
+             "* LOG yalnızca saniyenin ilk 10 ms çerçevesinde (t = 0.5 ms); "
              "diğer 99 çerçevede o hücre boştur.",
              fontsize=9, color=TEXT2, va="top")
 
     # ---------- Ortak açıklama ----------
     legend_items = [
-        ("10 kHz IRQ", "10k"), ("2 kHz", "2k"), ("1 kHz-A", "1kA"),
-        ("1 kHz-B", "1kB"), ("100 Hz (P1..P5)", "100"), ("1 Hz", "1Hz"),
+        ("IRQ 10 kHz", "10k"), ("DDV 2 kHz", "2k"), ("RAM 1 kHz", "1kA"),
+        ("CAN 1 kHz", "1kB"), ("CAN TX 100 Hz", "tx"),
+        ("BIT1..5 100 Hz", "100"), ("LOG 1 Hz", "1Hz"),
     ]
     handles = [Rectangle((0, 0), 1, 1, color=COL[k]) for _, k in legend_items]
     fig.legend(handles, [n for n, _ in legend_items], loc="upper center",
-               ncol=6, frameon=False, fontsize=11, bbox_to_anchor=(0.5, 0.985),
+               ncol=7, frameon=False, fontsize=11, bbox_to_anchor=(0.5, 0.985),
                handlelength=1.2, labelcolor=TEXT)
     fig.suptitle("10 kHz tabanlı statik task zamanlaması (slot = 100 µs, "
                  "hiperperiyot = 1 s)", fontsize=16, color=TEXT,

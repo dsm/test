@@ -71,17 +71,18 @@ static void run_task(sch_task_id_t id)
 {
     switch (id)
     {
-        case SCH_TASK_DDV_2KHZ:    ddv_2khz_task();    break;
-        case SCH_TASK_RAM_1KHZ:    ram_1khz_task();    break;
-        case SCH_TASK_CAN_1KHZ:    can_1khz_task();    break;
-        case SCH_TASK_BIT_100HZ_1: bit_100hz_task_1(); break;
-        case SCH_TASK_BIT_100HZ_2: bit_100hz_task_2(); break;
-        case SCH_TASK_BIT_100HZ_3: bit_100hz_task_3(); break;
-        case SCH_TASK_BIT_100HZ_4: bit_100hz_task_4(); break;
-        case SCH_TASK_BIT_100HZ_5: bit_100hz_task_5(); break;
-        case SCH_TASK_LOG_1HZ:     log_1hz_task();     break;
+        case SCH_TASK_DDV_2KHZ:     ddv_2khz_task();     break;
+        case SCH_TASK_RAM_1KHZ:     ram_1khz_task();     break;
+        case SCH_TASK_CAN_1KHZ:     can_1khz_task();     break;
+        case SCH_TASK_CAN_TX_100HZ: can_tx_100hz_task(); break;
+        case SCH_TASK_BIT_100HZ_1:  bit_100hz_task_1();  break;
+        case SCH_TASK_BIT_100HZ_2:  bit_100hz_task_2();  break;
+        case SCH_TASK_BIT_100HZ_3:  bit_100hz_task_3();  break;
+        case SCH_TASK_BIT_100HZ_4:  bit_100hz_task_4();  break;
+        case SCH_TASK_BIT_100HZ_5:  bit_100hz_task_5();  break;
+        case SCH_TASK_LOG_1HZ:      log_1hz_task();      break;
         case SCH_TASK_COUNT:
-        default:                                       break;
+        default:                                         break;
     }
 }
 
